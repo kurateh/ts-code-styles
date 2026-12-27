@@ -244,20 +244,25 @@ const ignoresBasePath = (
   }
 
   // The rightmost drive wins, even when its segment is drive-relative.
-  let drive: string | undefined
+  let device: string | undefined
+  let rooted = false
   for (let index = segments.length - 1; index >= 0; index--) {
     const value = stringValue(segments[index])
     if (value === undefined) {
-      if (!drive) return false
+      if (!device) return false
       continue
     }
 
-    const segmentDrive = /^[A-Za-z]:/.exec(value)?.[0].toLowerCase()
-    if (drive && drive !== segmentDrive) continue
-    // A one-character root can still inherit the current file's drive.
-    if (win32.isAbsolute(value) && win32.parse(value).root.length > 1)
-      return true
-    drive ??= segmentDrive
+    const { root } = win32.parse(value)
+    const segmentDevice =
+      /^[A-Za-z]:/.exec(root)?.[0].toLowerCase() ??
+      (root.length > 1
+        ? root.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase()
+        : undefined)
+    if (device && segmentDevice && device !== segmentDevice) continue
+    device ??= segmentDevice
+    rooted ||= win32.isAbsolute(value)
+    if (device && rooted) return true
   }
   return false
 }
