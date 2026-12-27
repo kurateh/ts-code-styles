@@ -5,6 +5,8 @@ import rule from "./no-file-relative-path"
 // @ts-expect-error RuleTester and the rule use different installed versions of @typescript-eslint/utils.
 ruleTester.run("no-file-relative-path", rule, {
   valid: [
+    String.raw`import { win32 } from "node:path"; win32.resolve(__dirname, "D:\\shared", "\\assets", "C:migrations")`,
+    String.raw`import { win32 } from "node:path"; win32.resolve(__dirname, "C:foo", "\\bar")`,
     'new URL("https://example.com/foo", import.meta.url)',
     'new URL("file:///tmp/foo", import.meta.url)',
     'new URL("file://example.com/foo", import.meta.url)',
