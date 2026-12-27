@@ -7,6 +7,10 @@ import { createRule } from "@/utils"
 type Expression = TSESTree.Expression
 type SourceCode = TSESLint.SourceCode
 
+const isExpression = (
+  argument: TSESTree.CallExpressionArgument,
+): argument is Expression => argument.type !== "SpreadElement"
+
 const unwrap = (expression: Expression): Expression => {
   switch (expression.type) {
     case "TSAsExpression":
@@ -34,6 +38,11 @@ const memberName = (node: TSESTree.MemberExpression) => {
   if (!node.computed)
     return node.property.type === "Identifier" ? node.property.name : undefined
   return stringValue(node.property)
+}
+
+const propertyName = ({ computed, key }: TSESTree.Property) => {
+  if (!computed && key.type === "Identifier") return key.name
+  if (key.type === "Literal" && typeof key.value === "string") return key.value
 }
 
 const definitionOf = (sourceCode: SourceCode, node: TSESTree.Identifier) => {
@@ -64,6 +73,38 @@ const builtinModule = (name: string | undefined) => {
   }
 }
 
+const requiredModule = (
+  sourceCode: SourceCode,
+  node: TSESTree.CallExpression,
+) => {
+  const callee = unwrap(node.callee)
+  const [argument] = node.arguments
+  if (
+    callee.type === "Identifier" &&
+    callee.name === "require" &&
+    !definitionOf(sourceCode, callee) &&
+    node.arguments.length === 1 &&
+    argument &&
+    isExpression(argument)
+  ) {
+    return builtinModule(stringValue(argument))
+  }
+}
+
+const importedBuiltin = (
+  specifier: TSESTree.Node,
+  declaration: TSESTree.ImportDeclaration,
+) => {
+  const module = builtinModule(declaration.source.value)
+  if (!module || declaration.importKind === "type") return
+  if (specifier.type !== "ImportSpecifier") return module
+  if (specifier.importKind === "type") return
+  const { imported } = specifier
+  const name = imported.type === "Identifier" ? imported.name : imported.value
+  return name === "default" ? module : `${module}.${name}`
+}
+
+/** Returns the dotted name of a `path` or `url` builtin, such as `path.posix.join`. */
 const builtinOf = (
   sourceCode: SourceCode,
   expression: Expression,
@@ -73,38 +114,18 @@ const builtinOf = (
   if (node.type === "MemberExpression") {
     const parent = builtinOf(sourceCode, node.object, seen)
     const name = memberName(node)
-    if (parent && name) return `${parent}.${name}`
+    return parent && name ? `${parent}.${name}` : undefined
   }
-
-  if (node.type === "CallExpression") {
-    const callee = unwrap(node.callee)
-    const [argument] = node.arguments
-    if (
-      callee.type === "Identifier" &&
-      callee.name === "require" &&
-      !definitionOf(sourceCode, callee) &&
-      node.arguments.length === 1 &&
-      argument &&
-      argument.type !== "SpreadElement"
-    ) {
-      return builtinModule(stringValue(argument))
-    }
-  }
-
+  if (node.type === "CallExpression") return requiredModule(sourceCode, node)
   if (node.type !== "Identifier") return
+
   const definition = definitionOf(sourceCode, node)
   if (!definition) return node.name === "URL" ? "url.URL" : undefined
   if (
     definition.type === "ImportBinding" &&
     definition.parent.type === "ImportDeclaration"
   ) {
-    const module = builtinModule(definition.parent.source.value)
-    if (!module || definition.parent.importKind === "type") return
-    if (definition.node.type !== "ImportSpecifier") return module
-    if (definition.node.importKind === "type") return
-    const imported = definition.node.imported
-    const name = imported.type === "Identifier" ? imported.name : imported.value
-    return name === "default" ? module : `${module}.${name}`
+    return importedBuiltin(definition.node, definition.parent)
   }
 
   if (definition.type !== "Variable" || definition.parent.kind !== "const")
@@ -122,19 +143,18 @@ const builtinOf = (
       property.value.name !== node.name
     )
       continue
-    const name =
-      !property.computed && property.key.type === "Identifier"
-        ? property.key.name
-        : property.key.type === "Literal" &&
-            typeof property.key.value === "string"
-          ? property.key.value
-          : undefined
     const module = builtinOf(sourceCode, init, seen)
+    const name = propertyName(property)
     if (module && name) return `${module}.${name}`
   }
 }
 
-const pathMember = /^path(?:\.(posix|win32))?\.(join|resolve|dirname)$/
+const parsePathBuiltin = (builtin: string | undefined) =>
+  builtin === undefined
+    ? undefined
+    : /^path(?:\.(?<platform>posix|win32))?\.(?<method>join|resolve|dirname)$/.exec(
+        builtin,
+      )?.groups
 
 const fileOrigin = (
   sourceCode: SourceCode,
@@ -174,7 +194,7 @@ const fileOrigin = (
 
   if (node.type === "CallExpression") {
     const [argument] = node.arguments
-    if (!argument || argument.type === "SpreadElement") return
+    if (!argument || !isExpression(argument)) return
     const builtin = builtinOf(sourceCode, node.callee)
     if (
       builtin === "url.fileURLToPath" &&
@@ -182,15 +202,14 @@ const fileOrigin = (
     )
       return "path"
     if (
-      builtin &&
-      pathMember.exec(builtin)?.[2] === "dirname" &&
+      parsePathBuiltin(builtin)?.method === "dirname" &&
       fileOrigin(sourceCode, argument, seen) === "path"
     )
       return "path"
   }
 }
 
-const isAbsoluteURL = (value: string | undefined) => {
+const ignoresBaseURL = (value: string | undefined) => {
   if (value === undefined) return false
   try {
     const url = new URL(value)
@@ -200,6 +219,19 @@ const isAbsoluteURL = (value: string | undefined) => {
   } catch {
     return false
   }
+}
+
+const ignoresBasePath = (
+  value: string | undefined,
+  platform: string = process.platform,
+) => {
+  if (value === undefined) return false
+  if (platform !== "win32") return posix.isAbsolute(value)
+  // A root-relative Windows path can still inherit the current file's drive.
+  return (
+    win32.isAbsolute(value) &&
+    /^[A-Za-z]:|^[\\/]{2}[^\\/]+[\\/][^\\/]+/.test(value)
+  )
 }
 
 export default createRule<[], "fileRelativePath">({
@@ -224,14 +256,14 @@ export default createRule<[], "fileRelativePath">({
         if (
           !target ||
           !base ||
-          target.type === "SpreadElement" ||
-          base.type === "SpreadElement" ||
+          !isExpression(target) ||
+          !isExpression(base) ||
           builtinOf(sourceCode, node.callee) !== "url.URL"
         )
           return
         if (
           fileOrigin(sourceCode, base) === "url" &&
-          !isAbsoluteURL(stringValue(target))
+          !ignoresBaseURL(stringValue(target))
         ) {
           context.report({ node, messageId: "fileRelativePath" })
         }
@@ -240,36 +272,24 @@ export default createRule<[], "fileRelativePath">({
         const [base, ...segments] = node.arguments
         if (
           !base ||
-          base.type === "SpreadElement" ||
+          !isExpression(base) ||
           segments.length === 0 ||
-          segments.some((segment) => segment.type === "SpreadElement")
+          !segments.every(isExpression)
         )
           return
-        const builtin = builtinOf(sourceCode, node.callee)
-        const method = builtin && pathMember.exec(builtin)
+        const pathBuiltin = parsePathBuiltin(builtinOf(sourceCode, node.callee))
         if (
-          !method ||
-          method[2] === "dirname" ||
+          !pathBuiltin ||
+          pathBuiltin.method === "dirname" ||
           fileOrigin(sourceCode, base) !== "path"
         )
           return
 
         if (
-          method[2] === "resolve" &&
-          segments.some((segment) => {
-            if (segment.type === "SpreadElement") return false
-            const value = stringValue(segment)
-            if (value === undefined) return false
-            if (method[1] === "posix") return posix.isAbsolute(value)
-            // A root-relative Windows path can still inherit the current file's drive.
-            const isWin32Independent =
-              win32.isAbsolute(value) &&
-              /^[A-Za-z]:|^[\\/]{2}[^\\/]+[\\/][^\\/]+/.test(value)
-            if (method[1] === "win32") return isWin32Independent
-            return process.platform === "win32"
-              ? isWin32Independent
-              : posix.isAbsolute(value)
-          })
+          pathBuiltin.method === "resolve" &&
+          segments.some((segment) =>
+            ignoresBasePath(stringValue(segment), pathBuiltin.platform),
+          )
         )
           return
 
