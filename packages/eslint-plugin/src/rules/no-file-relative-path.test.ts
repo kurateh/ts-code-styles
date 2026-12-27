@@ -1,0 +1,55 @@
+import { ruleTester } from "@/rule-tester"
+
+import rule from "./no-file-relative-path"
+
+// @ts-expect-error RuleTester and the rule use different installed versions of @typescript-eslint/utils.
+ruleTester.run("no-file-relative-path", rule, {
+  valid: [
+    'new URL("https://example.com/foo", import.meta.url)',
+    'new URL("file:///tmp/foo", import.meta.url)',
+    'new URL("file://example.com/foo", import.meta.url)',
+    'new URL("foo", packageRootURL)',
+    'path.join(import.meta.dirname, "foo")',
+    'import { posix } from "node:path"; posix.resolve(import.meta.dirname, "/tmp")',
+    String.raw`import { win32 } from "node:path"; win32.resolve(__dirname, "C:\\tmp")`,
+    'function f(URL: typeof globalThis.URL) { return new URL("foo", import.meta.url) }',
+    'import { join } from "node:path"; function f(join: Function) { join(import.meta.dirname, "foo") }',
+    'import { join } from "node:path"; function f(__dirname: string) { join(__dirname, "foo") }',
+    'import { join } from "./helpers"; join(import.meta.dirname, "foo")',
+    'function f(require: Function) { const { join } = require("path"); join(__dirname, "foo") }',
+    'import { join, resolve, dirname } from "node:path"; import { findPackageJSON, createRequire } from "node:module"; const packageJsonPath = findPackageJSON(import.meta.url); createRequire(import.meta.url); import.meta.resolve("./foo"); join(dirname(packageJsonPath), "migrations"); resolve(dirname(packageJsonPath), "../../packages/db/migrations")',
+    'import { fileURLToPath } from "node:url"; fileURLToPath(import.meta.url)',
+    'import { join } from "node:path"; const a = b; const b = a; join(a, "foo")',
+  ],
+  invalid: [
+    'new URL("../migrations", import.meta.url)',
+    'new URL("./foo", import.meta.url)',
+    'new URL("foo", import.meta.url)',
+    'new URL("/foo", import.meta.url)',
+    'new URL("//example.com/foo", import.meta.url)',
+    'new URL("?query", import.meta.url)',
+    'new URL("#fragment", import.meta.url)',
+    "new URL(value, import.meta.url)",
+    'new URL("file:foo", import.meta.url)',
+    'new URL("file:/foo", import.meta.url)',
+    'function f() { type URL = string; return new URL("foo", import.meta.url) }',
+    'import { URL as NodeURL } from "node:url"; const base = import.meta["url"]; new NodeURL("foo", base)',
+    'import { join } from "node:path"; join(import.meta.dirname, "./foo")',
+    'import path from "node:path"; path.posix.resolve(import.meta.dirname, "foo")',
+    'import { join } from "path/posix"; join(import.meta.filename, "foo")',
+    String.raw`import { win32 } from "node:path"; win32.resolve(__dirname, "\\foo")`,
+    'import * as path from "path"; path.win32.join(__dirname, "foo")',
+    'const { resolve: makePath } = require("node:path"); makePath(__filename, "foo")',
+    'const path = require("path"); path.join(__dirname, "foo")',
+    'const { join } = (require as NodeRequire)("node:path"); const base = __dirname; join(base, "foo")',
+    'import { join } from "node:path"; function f() { type join = string; join(import.meta.dirname, "foo") }',
+    'import { join } from "node:path"; const url = require("node:url"); join(url.fileURLToPath(import.meta.url), "foo")',
+    'import { join } from "node:path"; const base = import.meta.dirname as string; join(base!, `files/${name}`)',
+    'import { resolve, dirname } from "node:path"; import { fileURLToPath } from "node:url"; resolve(dirname(fileURLToPath(import.meta.url)), fragment)',
+    'import { posix } from "node:path"; posix.join(import.meta.dirname, "/tmp")',
+  ].map((code) => ({
+    code,
+    errors: [{ messageId: "fileRelativePath" as const }],
+    output: null,
+  })),
+})
