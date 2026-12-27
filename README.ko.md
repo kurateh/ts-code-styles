@@ -82,6 +82,9 @@ Rules:
 
 - `@kurateh/import-path`: 하위 모듈 import는 relative path를, 상위 모듈 import는 alias 기반 absolute path를 사용하도록 강제합니다.
 - `@kurateh/no-comments`: 기본 허용 접두사(`eslint`, `oxlint`, `global`)와 `allow` 옵션에 추가된 접두사로 시작하는 주석을 제외한 모든 주석을 금지합니다.
+- `@kurateh/no-file-relative-path`: 현재 파일이나 그 디렉터리를 기준으로 경로와 URL을 조합하는 코드를 금지합니다. 같은 디렉터리의 경로도 포함합니다. `findPackageJSON(import.meta.url)`과 `dirname` 등으로 패키지 루트를 구한 뒤 그 위치에서 경로를 조합합니다.
+
+룰을 켜려면 ESLint의 `recommended` 또는 `react` 다음 설정 블록, 또는 Oxlint의 `ts`나 `react`를 확장하는 설정의 `rules`에 `"@kurateh/no-file-relative-path": "error"`를 추가합니다. 프리셋이 플러그인을 등록합니다.
 
 ### `@kurateh/oxlint-config`
 

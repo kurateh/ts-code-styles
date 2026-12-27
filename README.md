@@ -75,6 +75,9 @@ Rules:
 
 - `@kurateh/import-path`: enforces relative imports for child modules and absolute alias imports for parent modules.
 - `@kurateh/no-comments`: disallows comments except those matching `eslint`, `oxlint`, `global`, or any additional `allow` prefixes.
+- `@kurateh/no-file-relative-path`: disallows building paths and URLs from the current file or its directory, including same-directory paths. Resolve the package root first (for example, with `findPackageJSON(import.meta.url)` and `dirname`), then build the path from that root.
+
+To enable the rule, add `"@kurateh/no-file-relative-path": "error"` to a `rules` override after the ESLint `recommended` / `react` config, or to the Oxlint config that extends `ts` or `react`. Both presets already register the plugin.
 
 ### `@kurateh/oxlint-config`
 
