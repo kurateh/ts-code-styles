@@ -38,6 +38,12 @@ const code = [
   "shadowJoin(join)",
   'function preserveGlobalURL() { type URL = string; return new URL("foo", import.meta.url) }',
   "preserveGlobalURL()",
+  'new globalThis["URL"]("foo", (import.meta as ImportMeta).url)',
+  'function shadowGlobalThis(globalThis: { URL: typeof URL }) { return new globalThis.URL("foo", import.meta.url) }',
+  "shadowGlobalThis(globalThis)",
+  'const { win32 } = require("node:path")',
+  String.raw`win32.resolve(__dirname, "D:\\shared", "C:migrations")`,
+  String.raw`win32.resolve(__dirname, "D:\\shared", "d:migrations")`,
   "export {}",
 ].join("\n")
 
@@ -90,6 +96,8 @@ it("reports file-relative paths only when enabled in the Oxlint preset", () => {
       ["error", 7],
       ["error", 19],
       ["error", 22],
+      ["error", 24],
+      ["error", 28],
     ])
   } finally {
     rmSync(cwd, { recursive: true, force: true })

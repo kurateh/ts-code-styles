@@ -112,9 +112,18 @@ const builtinOf = (
 ): string | undefined => {
   const node = unwrap(expression)
   if (node.type === "MemberExpression") {
-    const parent = builtinOf(sourceCode, node.object, seen)
     const name = memberName(node)
-    return parent && name ? `${parent}.${name}` : undefined
+    if (!name) return
+    const object = unwrap(node.object)
+    if (
+      name === "URL" &&
+      object.type === "Identifier" &&
+      object.name === "globalThis" &&
+      !definitionOf(sourceCode, object)
+    )
+      return "url.URL"
+    const parent = builtinOf(sourceCode, object, seen)
+    return parent ? `${parent}.${name}` : undefined
   }
   if (node.type === "CallExpression") return requiredModule(sourceCode, node)
   if (node.type !== "Identifier") return
@@ -162,15 +171,17 @@ const fileOrigin = (
   seen = new Set<TSESTree.Node>(),
 ): "url" | "path" | undefined => {
   const node = unwrap(expression)
-  if (
-    node.type === "MemberExpression" &&
-    node.object.type === "MetaProperty" &&
-    node.object.meta.name === "import" &&
-    node.object.property.name === "meta"
-  ) {
-    const name = memberName(node)
-    if (name === "url") return "url"
-    if (name === "dirname" || name === "filename") return "path"
+  if (node.type === "MemberExpression") {
+    const object = unwrap(node.object)
+    if (
+      object.type === "MetaProperty" &&
+      object.meta.name === "import" &&
+      object.property.name === "meta"
+    ) {
+      const name = memberName(node)
+      if (name === "url") return "url"
+      if (name === "dirname" || name === "filename") return "path"
+    }
   }
 
   if (node.type === "Identifier") {
@@ -222,16 +233,33 @@ const ignoresBaseURL = (value: string | undefined) => {
 }
 
 const ignoresBasePath = (
-  value: string | undefined,
+  segments: Expression[],
   platform: string = process.platform,
 ) => {
-  if (value === undefined) return false
-  if (platform !== "win32") return posix.isAbsolute(value)
-  // A root-relative Windows path can still inherit the current file's drive.
-  return (
-    win32.isAbsolute(value) &&
-    /^[A-Za-z]:|^[\\/]{2}[^\\/]+[\\/][^\\/]+/.test(value)
-  )
+  if (platform !== "win32") {
+    return segments.some((segment) => {
+      const value = stringValue(segment)
+      return value !== undefined && posix.isAbsolute(value)
+    })
+  }
+
+  // The rightmost drive wins, even when its segment is drive-relative.
+  let drive: string | undefined
+  for (let index = segments.length - 1; index >= 0; index--) {
+    const value = stringValue(segments[index])
+    if (value === undefined) {
+      if (!drive) return false
+      continue
+    }
+
+    const segmentDrive = /^[A-Za-z]:/.exec(value)?.[0].toLowerCase()
+    if (drive && drive !== segmentDrive) continue
+    // A one-character root can still inherit the current file's drive.
+    if (win32.isAbsolute(value) && win32.parse(value).root.length > 1)
+      return true
+    drive ??= segmentDrive
+  }
+  return false
 }
 
 export default createRule<[], "fileRelativePath">({
@@ -287,9 +315,7 @@ export default createRule<[], "fileRelativePath">({
 
         if (
           pathBuiltin.method === "resolve" &&
-          segments.some((segment) =>
-            ignoresBasePath(stringValue(segment), pathBuiltin.platform),
-          )
+          ignoresBasePath(segments, pathBuiltin.platform)
         )
           return
 

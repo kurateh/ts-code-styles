@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Add the opt-in `@kurateh/no-file-relative-path` rule for detecting paths and URLs built relative to the current file.
+
 ## 11.2.2 - 2026-12-25
 ### Changed
 - Update the package `repository` URL to `kurateh/ts-code-styles` following the GitHub repository rename.
