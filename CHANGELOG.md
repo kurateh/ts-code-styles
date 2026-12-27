@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 11.3.0 - 2026-12-27
 ### Added
 - Add the opt-in `@kurateh/no-file-relative-path` rule for detecting paths and URLs built relative to the current file.
 

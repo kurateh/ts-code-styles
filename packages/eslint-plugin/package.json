@@ -1,6 +1,6 @@
 {
   "name": "@kurateh/eslint-plugin",
-  "version": "11.2.2",
+  "version": "11.3.0",
   "description": "",
   "type": "module",
   "exports": {
